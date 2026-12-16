@@ -5,6 +5,7 @@ import io.appium.java_client.android.AndroidDriver;
 import io.appium.java_client.android.options.UiAutomator2Options;
 import io.appium.java_client.ios.IOSDriver;
 import io.appium.java_client.ios.options.XCUITestOptions;
+import org.openqa.selenium.SessionNotCreatedException;
 import qa.mobile.config.Config;
 
 import java.net.MalformedURLException;
@@ -36,12 +37,33 @@ public final class DriverFactory {
                     .setAppWaitActivity("com.saucelabs.mydemoapp.android.view.activities.*")
                     // The app asks for location and camera permissions on some screens
                     .setAutoGrantPermissions(true));
-            case IOS -> new IOSDriver(appiumUrl(), iosOptions()
+            case IOS -> startIosApp(iosOptions()
                     .setApp(Config.iosApp().toString())
                     // Product names are translated: force English, whatever the simulator language is
                     .setLanguage("en")
                     .setLocale("en_US"));
         };
+    }
+
+    private static IOSDriver startIosApp(XCUITestOptions options) {
+        try {
+            return new IOSDriver(appiumUrl(), options);
+        } catch (SessionNotCreatedException first) {
+            // Retry only a simulator launch timeout before the test body starts.
+            String message = first.getMessage();
+            if (!Boolean.parseBoolean(System.getenv("GITHUB_ACTIONS"))
+                    || !message.contains("XCTDaemonErrorDomain Code=5")
+                    || !message.contains("Timed out attempting to launch app")) {
+                throw first;
+            }
+            System.err.println("::warning::XCTest timed out launching the app. Retrying session creation once.");
+            try {
+                return new IOSDriver(appiumUrl(), options);
+            } catch (RuntimeException second) {
+                second.addSuppressed(first);
+                throw second;
+            }
+        }
     }
 
     public static AppiumDriver mobileBrowser() {

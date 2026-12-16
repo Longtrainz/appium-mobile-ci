@@ -4,10 +4,7 @@ import io.appium.java_client.AppiumBy;
 import io.appium.java_client.AppiumDriver;
 import io.qameta.allure.Step;
 import org.openqa.selenium.By;
-import org.openqa.selenium.support.ui.ExpectedConditions;
 import qa.mobile.config.Platform;
-
-import java.time.Duration;
 
 /**
  * The login form. Here the platforms differ not only in locators but in behaviour:
@@ -21,6 +18,9 @@ public final class LoginScreen extends AppScreen {
             AppiumBy.className("XCUIElementTypeSecureTextField"));
     private final By loginButton = locator(accessibilityId("Tap to login with given credentials"),
             AppiumBy.iOSNsPredicateString("type == 'XCUIElementTypeButton' AND name == 'Login'"));
+
+    private final By iosUsernameLabel = AppiumBy.iOSNsPredicateString(
+            "type == 'XCUIElementTypeStaticText' AND name == 'User Name'");
 
     private final By usernameError = androidId("nameErrorTV");
     private final By passwordError = androidId("passwordErrorTV");
@@ -56,6 +56,11 @@ public final class LoginScreen extends AppScreen {
     public LoginScreen submit(String user, String pass) {
         type(username, user);
         type(password, pass);
+        // Move the touch away from the secure field before dismissing the iOS keyboard.
+        // Otherwise XCTest can still report the Login button as covered after Escape.
+        if (platform == Platform.IOS) {
+            tap(iosUsernameLabel);
+        }
         hideKeyboard();
         tap(loginButton);
         return this;

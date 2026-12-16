@@ -6,13 +6,14 @@ on:
       platform:
         type: choice
         description: Platform
-        options: [android, ios, both]
+        options:
+          - android
+          - ios (macos-26)
+          - ios (macos-15)
+          - ios (macos-26-intel)
+          - ios (macos-15-intel)
+          - both (macos-26)
         default: android
-      ios_runner:
-        type: choice
-        description: macOS runner (iOS only)
-        options: [macos-26, macos-15, macos-26-intel, macos-15-intel]
-        default: macos-26
       suite:
         type: choice
         description: Test suite
@@ -38,7 +39,7 @@ env:
 
 jobs:
   android:
-    if: inputs.platform == 'android' || inputs.platform == 'both'
+    if: inputs.platform == 'android' || inputs.platform == 'both (macos-26)'
     outputs:
       public_artifact: ${{ steps.upload_public.outputs.artifact-id }}
     env:
@@ -194,12 +195,16 @@ jobs:
           retention-days: 1
 
   ios:
-    if: inputs.platform == 'ios' || inputs.platform == 'both'
+    if: startsWith(inputs.platform, 'ios (') || inputs.platform == 'both (macos-26)'
     outputs:
       public_artifact: ${{ steps.upload_public.outputs.artifact-id }}
     env:
       PLATFORM: ios
-    runs-on: ${{ inputs.ios_runner }}
+    runs-on: >-
+      ${{ inputs.platform == 'ios (macos-15)' && 'macos-15' ||
+          inputs.platform == 'ios (macos-26-intel)' && 'macos-26-intel' ||
+          inputs.platform == 'ios (macos-15-intel)' && 'macos-15-intel' ||
+          'macos-26' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -222,14 +227,6 @@ jobs:
             ~/.npm/_cacache
           key: mobile-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.APPIUM_VERSION }}-${{ env.UIAUTOMATOR2_VERSION }}-${{ env.XCUITEST_VERSION }}-${{ hashFiles('pom.xml') }}
 
-      - name: Check iOS video encoder
-        run: command -v ffmpeg || brew install ffmpeg || echo "::warning::Video recording may be unavailable"
-
-      - name: Install Appium and the iOS driver
-        run: |
-          npm install -g appium@${{ env.APPIUM_VERSION }}
-          appium driver install xcuitest@${{ env.XCUITEST_VERSION }}
-
       # The runner image decides which simulators exist: take the newest iOS runtime and an iPhone from it,
       # then boot that exact simulator by its UDID (a name alone is ambiguous across runtimes)
       - name: Pick and boot a simulator
@@ -248,10 +245,36 @@ jobs:
           echo "IOS_VERSION=$IOS_VERSION" >> "$GITHUB_ENV"
           echo "IOS_DEVICE=$IOS_DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$IOS_DEVICE_UDID"
-          xcrun simctl bootstatus "$IOS_DEVICE_UDID"
+
+      # Prepare the app and tools while iOS boots. Keep the installed app state out of the cache.
+      - name: Restore iOS simulator app
+        uses: actions/cache/restore@v5
+        id: ios_app
+        with:
+          path: apps/ios
+          key: ios-simulator-app-${{ hashFiles('scripts/download-apps.sh') }}
 
       - name: Download the app
+        if: steps.ios_app.outputs.cache-hit != 'true'
         run: ./scripts/download-apps.sh ios
+
+      - name: Save iOS simulator app before tests
+        if: steps.ios_app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: apps/ios
+          key: ${{ steps.ios_app.outputs.cache-primary-key }}
+
+      - name: Check iOS video encoder
+        run: command -v ffmpeg || brew install ffmpeg || echo "::warning::Video recording may be unavailable"
+
+      - name: Install Appium and the iOS driver
+        run: |
+          npm install -g appium@${{ env.APPIUM_VERSION }}
+          appium driver install xcuitest@${{ env.XCUITEST_VERSION }}
+
+      - name: Wait for the selected simulator
+        run: xcrun simctl bootstatus "$IOS_DEVICE_UDID"
 
       - name: Start Appium
         run: |
@@ -367,7 +390,7 @@ jobs:
       - name: Prepare Summary
         id: summary
         env:
-          REQUESTED: ${{ inputs.platform }}
+          REQUESTED: ${{ inputs.platform == 'android' && 'android' || startsWith(inputs.platform, 'ios (') && 'ios' || 'both' }}
         run: python3 scripts/pages-report.py summary REPORT_BASE > "$RUNNER_TEMP/allure-summary.md"
 
       - uses: actions/upload-pages-artifact@v4
