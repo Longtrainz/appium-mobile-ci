@@ -16,7 +16,15 @@ Native tests cover the catalog, sign-in, cart and checkout. Both platforms share
 
 Leave **Demo failure** unchecked for a normal run. Enable it to see one intentional assertion failure per platform. The cart test expects 999 items after adding one. It runs in the native app for `regression` and in the browser for all other suites.
 
-Open **Summary** to view the latest public Allure report for each platform. Failed tests can include screenshots and videos. Downloadable reports and logs are kept for 14 days without video. Temporary publishing artifacts expire after one day.
+Open **Summary** to view the latest public Allure report for each platform.
+
+| Artifact | Contents | Retention |
+| --- | --- | --- |
+| `android-results` / `ios-results` | Allure HTML report with detailed errors and available diagnostics, Surefire reports and Appium logs. Videos are excluded. | 14 days |
+| `public-android` / `public-ios` | Filtered test results in JSON and available screenshots and videos for failed or broken tests. | 1 day |
+| `github-pages-<attempt>` | Complete site for deployment, including the latest available report for each platform and its public attachments. | 1 day |
+
+The workflow caches Maven and npm downloads separately for each runner platform. Android also caches a clean emulator snapshot before tests start. The first run can take longer while it prepares these caches. Each test still starts its own Appium session.
 
 | Platform | Runner | Device | Driver |
 | --- | --- | --- | --- |

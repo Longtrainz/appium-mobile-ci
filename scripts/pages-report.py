@@ -44,14 +44,46 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# Only structured diagnostics go to Pages. Raw messages may include credentials or DOM content.
+EXCEPTION = re.compile(r"[\w.$]+(?:Exception|Error)\b")
+FRAME = re.compile(r"at (?:[\w.]+(?:@[\w.+-]+)?/)?[\w.$]+(?:\.<(?:init|clinit)>)?"
+                   r"\((?:[\w$.-]+\.java(?::\d+)?|Native Method|Unknown Source)\)")
+DEMO = re.compile(r"\[Demo failure\]\s*expected:\s*999\s+but was:\s*(\d{1,6})")
+
+
+def public_diagnostics(details):
+    trace = details.get("trace") or ""
+    reason = details.get("message") or ""
+    kind = EXCEPTION.match(trace)
+    message = kind[0] if kind else "See run artifacts for full diagnostics"
+    demo = DEMO.fullmatch(reason.strip())
+    if demo and message == "java.lang.AssertionError":
+        message += f" — Demo failure: expected 999 items, actual count {demo[1]}"
+
+    frames = []
+    location = None
+    for line in trace.splitlines():
+        line = line.strip()
+        if FRAME.fullmatch(line):
+            frames.append(line)
+            if not location and line.startswith("at qa.mobile."):
+                location = line
+        elif line.startswith(("Caused by: ", "Suppressed: ")):
+            prefix, _, cause = line.partition(": ")
+            match = EXCEPTION.match(cause)
+            if match:
+                frames.append(f"{prefix}: {match[0]}")
+        elif re.fullmatch(r"\.\.\. \d+ more", line):
+            frames.append(line)
+    if location:
+        message += "\n" + location
+    if len(frames) > 160:
+        frames = frames[:120] + ["... see run artifacts for omitted frames ..."] + frames[-40:]
+    return {"message": message, "trace": "\n".join(frames)}
+
+
 def failure_details(test, fixtures, budget):
-    # Exception messages can contain credentials, DOM content or driver capabilities.
-    details = test.get("statusDetails") or {}
-    trace = details.get("trace", "")
-    frames = re.findall(r"^\s*at ([\w.$]+\([\w.$ :\-]*\))\s*$", trace, re.M)
-    kind = re.match(r"[\w.$]+(?:Exception|Error)\b", trace)
-    public = {"message": kind[0] if kind else "See run artifacts for full diagnostics",
-              "trace": "\n".join("at " + frame for frame in frames[:60])}
+    public = public_diagnostics(test.get("statusDetails") or {})
     media = []
     for item in [test, *fixtures]:
         for att in item.get("attachments", []):
@@ -135,6 +167,9 @@ def public_results():
                                                      "testClass", "testMethod", "package")]
         else:
             result["name"] = item["name"] if item["name"] in names else "Step (value hidden)"
+            if item.get("status") in ("failed", "broken") and item.get("statusDetails"):
+                # Allure shows step messages separately. Keep the stack only once per test.
+                result["statusDetails"] = {"message": public_diagnostics(item["statusDetails"])["message"]}
         result["steps"] = [clean(step) for step in item.get("steps", [])]
         return result
 
