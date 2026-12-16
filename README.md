@@ -14,7 +14,9 @@ Native tests cover the catalog, sign-in, cart and checkout. Both platforms share
 2. Choose `android`, `ios` or `both` and a test suite. The default is `android` with `smoke`.
 3. Start the run. Open the job to follow the logs. Download `android-results` or `ios-results` from **Artifacts** on the run summary page.
 
-The [workflow](.github/workflows/mobile-tests.yml) runs manually. Each job downloads the app, starts Appium and runs Maven. Reports and logs are kept for 14 days.
+Leave **Demo failure** unchecked for a normal run. Enable it to see one intentional assertion failure per platform. The cart test expects 999 items after adding one. It runs in the native app for `regression` and in the browser for all other suites.
+
+Open **Summary** to view the latest public Allure report for each platform. Failed tests can include screenshots and videos. Downloadable reports and logs are kept for 14 days without video. Temporary publishing artifacts expire after one day.
 
 | Platform | Runner | Device | Driver |
 | --- | --- | --- | --- |

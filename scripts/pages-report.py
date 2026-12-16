@@ -92,14 +92,37 @@ def stage_media(report, platform, results, fresh):
                                 f"{base}/{platform}/data/attachments/{file}"], check=True)
 
 
-def public_results():
-    # Allure expands @Step parameters (including usernames) in the step name.
-    # Publish the original source template instead of the runtime value.
-    templates = {}
+# Only render known demo fixtures. Never copy arbitrary runtime arguments to Pages.
+PRODUCTS = ("Sauce Labs Backpack", "Sauce Labs Backpack - Black",
+            "Sauce Labs Backpack (orange)", "Sauce Labs Backpack - Orange",
+            "Test.allTheThings() T-Shirt (yellow)", "Test.allTheThings() T-Shirt - Yellow")
+PUBLIC_VALUES = {
+    "product": PRODUCTS,
+    "productName": PRODUCTS,
+    "address": ("https://www.saucedemo.com", "not a url"),
+    "user": ("bob@example.com", "alice@example.com", ""),
+    "username": ("standard_user", "locked_out_user"),
+    "sort": ("NAME_ASCENDING", "NAME_DESCENDING", "PRICE_ASCENDING", "PRICE_DESCENDING"),
+    "option": ("Price (low to high)", "Price (high to low)", "Name (A to Z)", "Name (Z to A)"),
+}
+
+
+def public_step_names():
+    names = set()
     for source in Path("src/test/java").rglob("*.java"):
-        for name in re.findall(r'@Step\("([^"]+)"\)', source.read_text()):
-            pattern = ".*?".join(map(re.escape, re.split(r"\{[^}]+\}", name)))
-            templates[name] = re.compile(pattern, re.S)
+        for template in re.findall(r'@Step\("([^"]+)"\)', source.read_text()):
+            fields = re.findall(r"\{([^}]+)\}", template)
+            if not fields:
+                names.add(template)
+            elif len(fields) == 1:
+                field = fields[0]
+                for value in PUBLIC_VALUES.get(field, ()):
+                    names.add(template.replace("{" + field + "}", value))
+    return names
+
+
+def public_results():
+    names = public_step_names()
 
     def clean(item, root=False):
         result = {k: item[k] for k in ("status", "start", "stop", "stage") if k in item}
@@ -111,8 +134,7 @@ def public_results():
                                 if label["name"] in ("suite", "parentSuite", "subSuite",
                                                      "testClass", "testMethod", "package")]
         else:
-            result["name"] = next((name for name, pattern in templates.items()
-                                   if pattern.fullmatch(item["name"])), "Step")
+            result["name"] = item["name"] if item["name"] in names else "Step (value hidden)"
         result["steps"] = [clean(step) for step in item.get("steps", [])]
         return result
 
@@ -174,6 +196,8 @@ def build():
 
 def summary(url):
     print("## Allure · " + os.environ["SUITE"])
+    if os.getenv("DEMO_FAILURE_TARGET") in ("web", "native"):
+        print("> **Demo failure enabled** — the cart test intentionally expects 999 items after adding one.\n")
     print("| Platform | Total | Passed | Failed | Broken | Skipped | Unknown |")
     print("|---|---:|---:|---:|---:|---:|---:|")
     for platform, title in PLATFORMS.items():

@@ -14,7 +14,11 @@ public class CartTest extends BaseAppTest {
     public void addedProductIsInTheCart() {
         var details = catalog().openProduct(Product.BACKPACK).addToCart();
 
-        assertThat(details.cartCount()).isEqualTo(1);
+        int count = details.cartCount();
+        assertThat(count).isEqualTo(1);
+        if ("native".equals(System.getenv("DEMO_FAILURE_TARGET"))) {
+            demonstrateCartFailure(count);
+        }
         var cart = details.openCart();
         assertThat(cart.contains(Product.BACKPACK)).isTrue();
         assertThat(cart.totalItems()).isEqualTo(1);

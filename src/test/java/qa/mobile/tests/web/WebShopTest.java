@@ -48,7 +48,11 @@ public class WebShopTest extends BaseWebTest {
         var inventory = new LoginPage(driver).open().loginAs("standard_user", PASSWORD)
                 .addToCart("Sauce Labs Backpack");
 
-        assertThat(inventory.cartCount()).isEqualTo(1);
+        int count = inventory.cartCount();
+        assertThat(count).isEqualTo(1);
+        if ("web".equals(System.getenv("DEMO_FAILURE_TARGET"))) {
+            demonstrateCartFailure(count);
+        }
         assertThat(inventory.openCart().productNames()).containsExactly("Sauce Labs Backpack");
     }
 }

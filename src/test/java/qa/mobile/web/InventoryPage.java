@@ -48,16 +48,12 @@ public final class InventoryPage extends BasePage {
         return this;
     }
 
-    /**
-     * Every "Add to cart" button has the same data-test="add-to-cart", so we first find the product card by its
-     * name and then the button inside it. One of the few places where XPath is the right tool: CSS cannot select
-     * a parent by the text of a child.
-     */
+    // Each button's data-test includes a product suffix. Scope the prefix match to the named card.
     @Step("Add '{productName}' to the cart")
     public InventoryPage addToCart(String productName) {
         tap(By.xpath("//*[@data-test='inventory-item']"
                 + "[.//*[@data-test='inventory-item-name' and normalize-space()='" + productName + "']]"
-                + "//button[@data-test='add-to-cart']"));
+                + "//button[starts-with(@data-test,'add-to-cart-')]"));
         return this;
     }
 

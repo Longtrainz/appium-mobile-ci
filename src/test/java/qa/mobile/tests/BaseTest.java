@@ -5,6 +5,7 @@ import io.appium.java_client.android.AndroidStartScreenRecordingOptions;
 import io.appium.java_client.ios.IOSStartScreenRecordingOptions;
 import io.appium.java_client.screenrecording.CanRecordScreen;
 import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
 import org.openqa.selenium.OutputType;
 import org.openqa.selenium.logging.LogEntry;
 import org.testng.ITestResult;
@@ -24,6 +25,8 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.stream.Collectors;
 
+import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
+
 /**
  * A new Appium session for every test: the app (or browser) starts clean, so tests do not depend on each other
  * and can run in any order. On failure diagnostics and optional screen recordings go to Allure.
@@ -35,6 +38,11 @@ public abstract class BaseTest {
 
     /** Native app or browser: decided by the subclass. */
     protected abstract AppiumDriver createDriver();
+
+    @Step("Demo failure — intentionally expect 999 items after adding one")
+    protected void demonstrateCartFailure(int actualCount) {
+        assertThat(actualCount).as("Demo failure").isEqualTo(999);
+    }
 
     @BeforeSuite(alwaysRun = true)
     public void describeRunInReport() throws IOException {

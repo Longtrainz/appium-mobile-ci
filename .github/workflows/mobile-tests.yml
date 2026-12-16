@@ -13,11 +13,16 @@ on:
         description: Test suite
         options: [smoke, regression, web, full]
         default: smoke
+      demo_failure:
+        type: boolean
+        description: Demo failure (one cart test per platform)
+        default: false
 
 permissions:
   contents: read
 
 env:
+  DEMO_FAILURE_TARGET: ${{ inputs.demo_failure && (inputs.suite == 'regression' && 'native' || 'web') || 'off' }}
   RECORD_VIDEO: "true"
   SUITE: ${{ inputs.suite }}
   # The same versions as on the local machine: CI must not drift to a new Appium by itself
