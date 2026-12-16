@@ -266,14 +266,49 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/allure" allure-commandline@2.46.2
           export PATH="$RUNNER_TEMP/allure/node_modules/.bin:$PATH"
           python3 scripts/pages-report.py build
+      - name: Prepare Summary
+        id: summary
+        env:
+          REQUESTED: ${{ inputs.platform }}
+        run: python3 scripts/pages-report.py summary REPORT_BASE > "$RUNNER_TEMP/allure-summary.md"
+
       - uses: actions/upload-pages-artifact@v4
+        id: upload
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: site
           retention-days: 1
-      - uses: actions/deploy-pages@v4
+
+      - name: Wait for the Pages artifact in this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+                jq -e --arg id "$ARTIFACT_ID" --arg name "github-pages-$GITHUB_RUN_ATTEMPT" \
+                  'any(.artifacts[]; (.id | tostring) == $id and .name == $name and .expired == false)' >/dev/null; then
+              echo "Pages artifact $ARTIFACT_ID is visible"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Pages artifact $ARTIFACT_ID did not appear in the run artifact list"
+          exit 1
+
+      - uses: actions/deploy-pages@v5
         id: deploy
-      - name: Link Allure reports in Summary
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+
+      - name: Show Allure results in Summary
+        if: ${{ !cancelled() && steps.summary.outcome == 'success' }}
         env:
           PAGE_URL: ${{ steps.deploy.outputs.page_url }}
-          REQUESTED: ${{ inputs.platform }}
-        run: python3 scripts/pages-report.py summary "$PAGE_URL" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          if [[ -n "$PAGE_URL" ]]; then
+            sed "s|REPORT_BASE|${PAGE_URL%/}|g" "$RUNNER_TEMP/allure-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            sed -E 's/\[([a-zA-Z]+) report\]\(REPORT_BASE[^)]*\)/\1/g; /^Links open/d' "$RUNNER_TEMP/allure-summary.md" >> "$GITHUB_STEP_SUMMARY"
+            echo "Pages deployment failed. See this run’s results in Artifacts." >> "$GITHUB_STEP_SUMMARY"
+          fi
