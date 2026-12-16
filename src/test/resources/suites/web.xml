@@ -1,0 +1,9 @@
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<!-- A website in the phone browser: Chrome on Android, Safari on iOS. mvn test -Dsuite=web [-Dplatform=ios] -->
+<suite name="Mobile web" verbose="1">
+    <test name="Mobile web">
+        <packages>
+            <package name="qa.mobile.tests.web"/>
+        </packages>
+    </test>
+</suite>

@@ -1,0 +1,6 @@
+target/
+apps/
+allure-report/
+.idea/
+*.iml
+.DS_Store

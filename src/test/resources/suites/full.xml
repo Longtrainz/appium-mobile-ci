@@ -1,0 +1,14 @@
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<!-- Everything: the native app and the mobile web. The nightly CI run. mvn test -Dsuite=full [-Dplatform=ios] -->
+<suite name="Full" verbose="1">
+    <test name="Native app">
+        <packages>
+            <package name="qa.mobile.tests.app"/>
+        </packages>
+    </test>
+    <test name="Mobile web">
+        <packages>
+            <package name="qa.mobile.tests.web"/>
+        </packages>
+    </test>
+</suite>

@@ -1,0 +1,187 @@
+name: Mobile tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        description: Platform
+        options: [android, ios, both]
+        default: android
+      suite:
+        type: choice
+        description: Test suite
+        options: [smoke, regression, web, full]
+        default: smoke
+
+permissions:
+  contents: read
+
+env:
+  SUITE: ${{ inputs.suite }}
+  # The same versions as on the local machine: CI must not drift to a new Appium by itself
+  APPIUM_VERSION: 3.9.0
+  UIAUTOMATOR2_VERSION: 8.7.3
+  XCUITEST_VERSION: 12.22.8
+
+jobs:
+  android:
+    if: inputs.platform == 'android' || inputs.platform == 'both'
+    env:
+      PLATFORM: android
+    # Linux runners have KVM: the x86_64 emulator runs fast there (an arm64 image would be emulated, very slow)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install Appium and the Android driver
+        run: |
+          npm install -g appium@${{ env.APPIUM_VERSION }}
+          appium driver install uiautomator2@${{ env.UIAUTOMATOR2_VERSION }}
+
+      - name: Download the app
+        run: ./scripts/download-apps.sh android
+
+      - name: Start Appium
+        run: |
+          mkdir -p target
+          nohup ./scripts/start-appium.sh > target/appium-start.log 2>&1 &
+          pid=$!
+          for attempt in {1..60}; do
+            kill -0 "$pid" 2>/dev/null || break
+            if curl -fs http://127.0.0.1:4723/status | jq -e '.value.ready == true' >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat target/appium-start.log
+          exit 1
+
+      - name: Run tests on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          # android.avd is empty: use the emulator that this action has started
+          script: mvn -B -ntp test -Dplatform=android -Dsuite=${{ env.SUITE }} -Dandroid.avd=
+
+      # A separate report per platform: the test names are the same, and Allure would merge
+      # the Android and the iOS result of a test into one test with a "retry"
+      - name: Build the Allure report
+        if: ${{ !cancelled() }}
+        run: npx --yes allure-commandline generate target/allure-results -o target/allure-report --clean
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-results
+          path: |
+            target/allure-report/
+            target/surefire-reports/
+            target/appium*.log
+          retention-days: 14
+
+  ios:
+    if: inputs.platform == 'ios' || inputs.platform == 'both'
+    env:
+      PLATFORM: ios
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Appium and the iOS driver
+        run: |
+          npm install -g appium@${{ env.APPIUM_VERSION }}
+          appium driver install xcuitest@${{ env.XCUITEST_VERSION }}
+
+      # The runner image decides which simulators exist: take the newest iOS runtime and an iPhone from it,
+      # then boot that exact simulator by its UDID (a name alone is ambiguous across runtimes)
+      - name: Pick and boot a simulator
+        run: |
+          xcrun simctl list devices available
+          read -r IOS_VERSION IOS_DEVICE_UDID IOS_DEVICE <<< "$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          runtimes = sorted((r for r in devices if ".iOS-" in r and devices[r]),
+                            key=lambda r: [int(p) for p in r.split(".iOS-")[1].split("-")])
+          runtime = runtimes[-1]
+          phone = next(d for d in devices[runtime] if d["name"].startswith("iPhone"))
+          print(runtime.split(".iOS-")[1].replace("-", "."), phone["udid"], phone["name"])
+          ')"
+          echo "Using $IOS_DEVICE ($IOS_DEVICE_UDID), iOS $IOS_VERSION"
+          echo "IOS_VERSION=$IOS_VERSION" >> "$GITHUB_ENV"
+          echo "IOS_DEVICE=$IOS_DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$IOS_DEVICE_UDID"
+          xcrun simctl bootstatus "$IOS_DEVICE_UDID"
+
+      - name: Download the app
+        run: ./scripts/download-apps.sh ios
+
+      - name: Start Appium
+        run: |
+          mkdir -p target
+          nohup ./scripts/start-appium.sh > target/appium-start.log 2>&1 &
+          pid=$!
+          for attempt in {1..60}; do
+            kill -0 "$pid" 2>/dev/null || break
+            if curl -fs http://127.0.0.1:4723/status | jq -e '.value.ready == true' >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat target/appium-start.log
+          exit 1
+
+      - name: Run tests on the simulator
+        run: >
+          mvn -B -ntp test -Dplatform=ios -Dsuite=${{ env.SUITE }}
+          "-Dios.deviceName=${{ env.IOS_DEVICE }}" -Dios.platformVersion=${{ env.IOS_VERSION }}
+
+      # A separate report per platform: the test names are the same, and Allure would merge
+      # the Android and the iOS result of a test into one test with a "retry"
+      - name: Build the Allure report
+        if: ${{ !cancelled() }}
+        run: npx --yes allure-commandline generate target/allure-results -o target/allure-report --clean
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-results
+          path: |
+            target/allure-report/
+            target/surefire-reports/
+            target/appium*.log
+          retention-days: 14
