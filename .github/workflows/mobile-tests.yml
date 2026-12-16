@@ -18,6 +18,7 @@ permissions:
   contents: read
 
 env:
+  RECORD_VIDEO: "true"
   SUITE: ${{ inputs.suite }}
   # The same versions as on the local machine: CI must not drift to a new Appium by itself
   APPIUM_VERSION: 3.9.0
@@ -89,7 +90,9 @@ jobs:
       # the Android and the iOS result of a test into one test with a "retry"
       - name: Build the Allure report
         if: ${{ !cancelled() }}
-        run: npx --yes allure-commandline generate target/allure-results -o target/allure-report --clean
+        run: |
+          python3 scripts/pages-report.py archive
+          npx --yes allure-commandline generate target/archive-results -o target/allure-report --clean
 
       - name: Upload results
         if: ${{ !cancelled() }}
@@ -101,6 +104,20 @@ jobs:
             target/surefire-reports/
             target/appium*.log
           retention-days: 14
+
+      - name: Extract public test results
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('target/allure-results/*-result.json') != '' }}
+        run: python3 scripts/pages-report.py export > "target/$PLATFORM.json"
+
+      - name: Upload public test results
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('target/*.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-${{ env.PLATFORM }}
+          path: |
+            target/${{ env.PLATFORM }}.json
+            target/public-media/
+          retention-days: 1
 
   ios:
     if: inputs.platform == 'ios' || inputs.platform == 'both'
@@ -120,6 +137,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+
+      - name: Check iOS video encoder
+        run: command -v ffmpeg || brew install ffmpeg || echo "::warning::Video recording may be unavailable"
 
       - name: Install Appium and the iOS driver
         run: |
@@ -173,7 +193,9 @@ jobs:
       # the Android and the iOS result of a test into one test with a "retry"
       - name: Build the Allure report
         if: ${{ !cancelled() }}
-        run: npx --yes allure-commandline generate target/allure-results -o target/allure-report --clean
+        run: |
+          python3 scripts/pages-report.py archive
+          npx --yes allure-commandline generate target/archive-results -o target/allure-report --clean
 
       - name: Upload results
         if: ${{ !cancelled() }}
@@ -185,3 +207,73 @@ jobs:
             target/surefire-reports/
             target/appium*.log
           retention-days: 14
+
+      - name: Extract public test results
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('target/allure-results/*-result.json') != '' }}
+        run: python3 scripts/pages-report.py export > "target/$PLATFORM.json"
+
+      - name: Upload public test results
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('target/*.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-${{ env.PLATFORM }}
+          path: |
+            target/${{ env.PLATFORM }}.json
+            target/public-media/
+          retention-days: 1
+
+  publish:
+    needs: [android, ios]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: mobile-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: public-*
+          path: incoming
+          merge-multiple: true
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Restore previous public results
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          status=$(curl -sSL --retry 3 -o previous.json -w '%{http_code}' "${BASE_URL%/}/reports.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          case "$status" in
+            200) jq -e 'type == "object"' previous.json ;;
+            404) echo '{}' > previous.json ;;
+            *) echo "Failed to read Pages (HTTP $status)"; exit 1 ;;
+          esac
+      - name: Generate public reports
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/allure" allure-commandline@2.46.2
+          export PATH="$RUNNER_TEMP/allure/node_modules/.bin:$PATH"
+          python3 scripts/pages-report.py build
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          retention-days: 1
+      - uses: actions/deploy-pages@v4
+        id: deploy
+      - name: Link Allure reports in Summary
+        env:
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+          REQUESTED: ${{ inputs.platform }}
+        run: python3 scripts/pages-report.py summary "$PAGE_URL" >> "$GITHUB_STEP_SUMMARY"
