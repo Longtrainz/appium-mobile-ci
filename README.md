@@ -11,7 +11,7 @@ Native tests cover the catalog, sign-in, cart and checkout. Both platforms share
 ## Run in GitHub Actions
 
 1. Open [Mobile tests](https://github.com/Longtrainz/appium-mobile-ci/actions/workflows/mobile-tests.yml) and select **Run workflow** on `main`.
-2. Choose `android`, `ios` or `both` and a test suite. The default is `android` with `smoke`.
+2. Choose `android`, `ios` or `both` and a test suite. The default is `android` with `smoke`. For iOS, select a macOS runner. The default is `macos-26` (Apple Silicon). If the job stays queued, start a new run with another label such as `macos-26-intel`. Android ignores this setting.
 3. Start the run. Open the job to follow the logs. Download `android-results` or `ios-results` from **Artifacts** on the run summary page.
 
 Leave **Demo failure** unchecked for a normal run. Enable it to see one intentional assertion failure per platform. The cart test expects 999 items after adding one. It runs in the native app for `regression` and in the browser for all other suites.
@@ -29,7 +29,7 @@ The workflow caches Maven and npm downloads separately for each runner platform.
 | Platform | Runner | Device | Driver |
 | --- | --- | --- | --- |
 | Android | Ubuntu | API 34 emulator, x86_64 | UiAutomator2 |
-| iOS | macOS 15 | iPhone simulator selected at runtime | XCUITest |
+| iOS | macOS 26 / 15 (Apple Silicon, Intel) | iPhone simulator selected at runtime | XCUITest |
 
 ## Test suites
 

@@ -8,6 +8,11 @@ on:
         description: Platform
         options: [android, ios, both]
         default: android
+      ios_runner:
+        type: choice
+        description: macOS runner (iOS only)
+        options: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+        default: macos-26
       suite:
         type: choice
         description: Test suite
@@ -34,6 +39,8 @@ env:
 jobs:
   android:
     if: inputs.platform == 'android' || inputs.platform == 'both'
+    outputs:
+      public_artifact: ${{ steps.upload_public.outputs.artifact-id }}
     env:
       PLATFORM: android
     # Linux runners have KVM: the x86_64 emulator runs fast there (an arm64 image would be emulated, very slow)
@@ -176,6 +183,7 @@ jobs:
         run: python3 scripts/pages-report.py export > "target/$PLATFORM.json"
 
       - name: Upload public test results
+        id: upload_public
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('target/*.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
@@ -187,9 +195,11 @@ jobs:
 
   ios:
     if: inputs.platform == 'ios' || inputs.platform == 'both'
+    outputs:
+      public_artifact: ${{ steps.upload_public.outputs.artifact-id }}
     env:
       PLATFORM: ios
-    runs-on: macos-15
+    runs-on: ${{ inputs.ios_runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -297,6 +307,7 @@ jobs:
         run: python3 scripts/pages-report.py export > "target/$PLATFORM.json"
 
       - name: Upload public test results
+        id: upload_public
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('target/*.json') != '' }}
         uses: actions/upload-artifact@v4
         with:
@@ -308,7 +319,10 @@ jobs:
 
   publish:
     needs: [android, ios]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    # A failed test can still produce a report. A cancelled runner may produce nothing.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          (needs.android.outputs.public_artifact || needs.ios.outputs.public_artifact) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
