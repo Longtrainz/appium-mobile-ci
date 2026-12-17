@@ -153,7 +153,7 @@ jobs:
       # A separate report per platform: the test names are the same, and Allure would merge
       # the Android and the iOS result of a test into one test with a "retry"
       - name: Build the Allure report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('target/allure-results/*-result.json') != '' }}
         run: |
           python3 scripts/pages-report.py archive
           npx --yes allure-commandline generate target/archive-results -o target/allure-report --clean
@@ -244,6 +244,7 @@ jobs:
           echo "Using $IOS_DEVICE ($IOS_DEVICE_UDID), iOS $IOS_VERSION"
           echo "IOS_VERSION=$IOS_VERSION" >> "$GITHUB_ENV"
           echo "IOS_DEVICE=$IOS_DEVICE" >> "$GITHUB_ENV"
+          echo "IOS_DEVICE_UDID=$IOS_DEVICE_UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$IOS_DEVICE_UDID"
 
       # Prepare the app and tools while iOS boots. Keep the installed app state out of the cache.
@@ -299,7 +300,7 @@ jobs:
       # A separate report per platform: the test names are the same, and Allure would merge
       # the Android and the iOS result of a test into one test with a "retry"
       - name: Build the Allure report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && hashFiles('target/allure-results/*-result.json') != '' }}
         run: |
           python3 scripts/pages-report.py archive
           npx --yes allure-commandline generate target/archive-results -o target/allure-report --clean
