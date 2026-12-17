@@ -228,8 +228,8 @@ jobs:
           key: mobile-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.APPIUM_VERSION }}-${{ env.UIAUTOMATOR2_VERSION }}-${{ env.XCUITEST_VERSION }}-${{ hashFiles('pom.xml') }}
 
       # The runner image decides which simulators exist: take the newest iOS runtime and an iPhone from it,
-      # then boot that exact simulator by its UDID (a name alone is ambiguous across runtimes)
-      - name: Pick and boot a simulator
+      # Appium boots this UDID with the Simulator UI and hardware keyboard enabled.
+      - name: Select an iPhone simulator
         run: |
           xcrun simctl list devices available
           read -r IOS_VERSION IOS_DEVICE_UDID IOS_DEVICE <<< "$(xcrun simctl list devices available --json | python3 -c '
@@ -245,9 +245,8 @@ jobs:
           echo "IOS_VERSION=$IOS_VERSION" >> "$GITHUB_ENV"
           echo "IOS_DEVICE=$IOS_DEVICE" >> "$GITHUB_ENV"
           echo "IOS_DEVICE_UDID=$IOS_DEVICE_UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$IOS_DEVICE_UDID"
 
-      # Prepare the app and tools while iOS boots. Keep the installed app state out of the cache.
+      # Cache only the downloaded app, without simulator state.
       - name: Restore iOS simulator app
         uses: actions/cache/restore@v5
         id: ios_app
@@ -273,9 +272,6 @@ jobs:
         run: |
           npm install -g appium@${{ env.APPIUM_VERSION }}
           appium driver install xcuitest@${{ env.XCUITEST_VERSION }}
-
-      - name: Wait for the selected simulator
-        run: xcrun simctl bootstatus "$IOS_DEVICE_UDID"
 
       - name: Start Appium
         run: |

@@ -75,7 +75,8 @@ public final class DriverFactory {
                         Map.of("args", List.of("--disable-fre", "--no-first-run", "--no-default-browser-check")));
                 yield new AndroidDriver(appiumUrl(), options);
             }
-            case IOS -> new IOSDriver(appiumUrl(), iosOptions().withBrowserName("Safari"));
+            case IOS -> new IOSDriver(appiumUrl(), iosOptions().withBrowserName("Safari")
+                    .setWebviewConnectTimeout(Duration.ofSeconds(30)));
         };
     }
 
@@ -95,7 +96,7 @@ public final class DriverFactory {
     }
 
     private static XCUITestOptions iosOptions() {
-        return new XCUITestOptions()
+        var options = new XCUITestOptions()
                 .setDeviceName(Config.iosDeviceName())
                 .setPlatformVersion(Config.iosPlatformVersion())
                 .setNewCommandTimeout(Duration.ofMinutes(5))
@@ -106,6 +107,11 @@ public final class DriverFactory {
                 // the on-screen keyboard (BaseScreen.hideKeyboard). Appium applies it when it starts the Simulator app,
                 // so quit a running Simulator once after changing this
                 .setConnectHardwareKeyboard(true);
+        String udid = System.getenv("IOS_DEVICE_UDID");
+        if (udid != null && !udid.isBlank()) {
+            options.setUdid(udid).setSimulatorStartupTimeout(Duration.ofMinutes(5));
+        }
+        return options;
     }
 
     private static URL appiumUrl() {

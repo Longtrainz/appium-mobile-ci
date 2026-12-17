@@ -24,7 +24,7 @@ Open **Summary** to view the latest public Allure report for each platform.
 | `public-android` / `public-ios` | Filtered test results in JSON and available screenshots and videos for failed or broken tests. | 1 day |
 | `github-pages-<attempt>` | Complete site for deployment, including the latest available report for each platform and its public attachments. | 1 day |
 
-The workflow caches Maven and npm downloads separately for each runner platform. Android also caches a clean emulator snapshot before tests start. The iOS job caches the downloaded simulator app and prepares dependencies while the simulator boots. The first run can take longer while it prepares these caches. Each test still starts its own Appium session.
+The workflow caches Maven and npm downloads separately for each runner platform. Android also caches a clean emulator snapshot before tests start. The iOS job caches the downloaded app and passes the selected simulator UDID to Appium, which boots it on the first session. The first run can take longer while it prepares these caches. Each test still starts its own Appium session.
 
 | Platform | Runner | Device | Driver |
 | --- | --- | --- | --- |
@@ -132,5 +132,5 @@ Under [src/test/java/qa/mobile](src/test/java/qa/mobile) the code is organized b
 ### Known limitations
 
 - On Android, opening products at positions 1 and 6 onward can crash the app. Removing an item can block the UI for five seconds.
-- On iOS, prices sort as strings. The software keyboard can cover the login button. The login screen taps the User Name label before dismissing the keyboard. The simulator uses the Mac keyboard for the Escape fallback. In CI, the native driver retries session creation once if XCTest times out launching the app.
+- On iOS, prices sort as strings. The software keyboard can cover the login button. After dismissing the keyboard, the test waits for XCTest to report that the Login button is enabled and hittable. The simulator uses the Mac keyboard for the Escape fallback. In CI, the native driver retries session creation once if XCTest times out launching the app.
 - Both apps can retain cart contents after checkout. Neither build supports deep links.
